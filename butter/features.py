@@ -20,7 +20,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 from .ax import extract_jsonld
-from .crawl import USER_AGENT, crawl
+from .crawl import USER_AGENT, crawl, read_capped
 
 _HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _SKIP_TAGS = {"script", "style"}
@@ -244,8 +244,7 @@ def _fetch(url: str, timeout: int = 5) -> tuple[int, str]:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = int(getattr(resp, "status", getattr(resp, "code", 200)) or 200)
-            data = resp.read()
-            text = data.decode("utf-8", errors="replace") if isinstance(data, (bytes, bytearray)) else str(data)
+            text = read_capped(resp).decode("utf-8", errors="replace")
         return status, text
     except Exception:
         return 0, ""

@@ -11,8 +11,9 @@ class _FakeResp:
         self._data = data
         self.status = status
 
-    def read(self):
-        return self._data
+    def read(self, n: int = -1):
+        # Mirror http.client.HTTPResponse.read: optional byte cap.
+        return self._data if n is None or n < 0 else self._data[:n]
 
     def __enter__(self):
         return self

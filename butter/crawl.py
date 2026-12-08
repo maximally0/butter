@@ -21,6 +21,15 @@ USER_AGENT = "ButterAEO/0.1 (+https://butter.local/bot)"
 
 DEFAULT_TIMEOUT = 10
 
+# Largest single response body we will buffer (2 MiB). Anything bigger is
+# truncated: these tools analyze text, never binaries or full dumps.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+def read_capped(resp, limit: int = MAX_BODY_BYTES) -> bytes:
+    """Read at most `limit` bytes from a urllib response."""
+    return resp.read(limit + 1)[:limit]
+
 
 # --------------------------------------------------------------------------- #
 # HTML extraction
@@ -139,14 +148,19 @@ def path_allowed(path: str, rules: list[dict]) -> bool:
 # --------------------------------------------------------------------------- #
 
 def fetch_page(url: str, timeout: int = DEFAULT_TIMEOUT) -> tuple[int, bytes, str]:
-    """Fetch a URL, returning (status, body_bytes, content_type). Raises on error."""
+    """Fetch a URL, returning (status, body_bytes, content_type).
+
+    http(s) for network crawls; file:// is supported for local/offline
+    fixtures (the operator's own files — there is no remote trigger for
+    a fetch). Bodies are capped at MAX_BODY_BYTES. Raises on error.
+    """
     req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
     with urlopen(req, timeout=timeout) as resp:
         status = int(getattr(resp, "status", getattr(resp, "code", 200)) or 200)
         content_type = ""
         if hasattr(resp, "headers"):
             content_type = resp.headers.get("Content-Type", "")
-        data = resp.read()
+        data = read_capped(resp)
     return status, data, content_type
 
 

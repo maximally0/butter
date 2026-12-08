@@ -270,6 +270,17 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+class StoreError(ValueError):
+    """A stored row could not be decoded (corrupt database content)."""
+
+
+def _decode_json(raw: str, what: str):
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as e:
+        raise StoreError(f"corrupt {what} in database") from e
+
+
 class Store:
     def __init__(self, path: str | Path = "butter.db"):
         self.path = str(path)
@@ -309,7 +320,9 @@ class Store:
         row = self.conn.execute(
             "SELECT data_json FROM projects WHERE id=?", (project_id,)
         ).fetchone()
-        return json.loads(row["data_json"]) if row else None
+        if not row:
+            return None
+        return _decode_json(row["data_json"], f"project {project_id!r} data")
 
     # ---- batches ----
     def create_batch(self, batch_id: str, project_id: str, providers: list[str],
@@ -326,18 +339,24 @@ class Store:
         if not row:
             return None
         d = dict(row)
-        d["providers"] = json.loads(d.get("providers") or "[]")
+        d["providers"] = _decode_json(
+            d.get("providers") or "[]", f"batch {batch_id!r} providers")
         return d
 
     def latest_batch(self, project_id: str) -> dict | None:
+        # Noise baselines (`measure noise`) are mock fixtures, not
+        # measurements: never surface them as the latest real batch.
         row = self.conn.execute(
-            "SELECT * FROM batches WHERE project_id=? ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SELECT * FROM batches WHERE project_id=? "
+            "AND (note IS NULL OR note NOT LIKE 'measure-noise%') "
+            "ORDER BY created_at DESC, id DESC LIMIT 1",
             (project_id,),
         ).fetchone()
         if not row:
             return None
         d = dict(row)
-        d["providers"] = json.loads(d.get("providers") or "[]")
+        d["providers"] = _decode_json(
+            d.get("providers") or "[]", f"batch {d.get('id')!r} providers")
         return d
 
     # ---- answers ----

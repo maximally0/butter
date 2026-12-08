@@ -20,8 +20,9 @@ class _FakeResp:
     def __init__(self, data):
         self._data = data
 
-    def read(self):
-        return self._data.encode() if isinstance(self._data, str) else self._data
+    def read(self, n: int = -1):
+        data = self._data.encode() if isinstance(self._data, str) else self._data
+        return data if n is None or n < 0 else data[:n]
 
     def __enter__(self):
         return self

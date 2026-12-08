@@ -223,8 +223,7 @@ def _fetch(url: str, timeout: int = 5) -> tuple[int, str]:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = int(getattr(resp, "status", getattr(resp, "code", 200)) or 200)
-            data = resp.read()
-            text = data.decode("utf-8", errors="replace") if isinstance(data, (bytes, bytearray)) else str(data)
+            text = crawl.read_capped(resp).decode("utf-8", errors="replace")
         return status, text
     except Exception:
         return 0, ""

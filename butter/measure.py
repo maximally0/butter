@@ -377,7 +377,8 @@ def cmd_noise(args) -> int:
                 if not project.prompts:
                     print("error: no prompts — add one first: butter prompt add \"...\"")
                     return 1
-                batch_id = run_batch(store, project, providers, repeats=args.repeats)
+                batch_id = run_batch(store, project, providers, repeats=args.repeats,
+                                     note="measure-noise: mock baseline, not a measurement")
                 m = compute_metrics(store, batch_id)
                 visibilities.append(m["visibility"])
         band = noise_floor(visibilities)
@@ -438,8 +439,15 @@ def cmd_compare(args) -> int:
 
 
 def cmd_confidence(args) -> int:
+    if args.n <= 0 or args.successes < 0 or args.successes > args.n:
+        print(f"error: need 0 <= successes <= n with n > 0 "
+              f"(got successes={args.successes}, n={args.n})")
+        return 1
+    if args.z <= 0:
+        print(f"error: z must be positive (got z={args.z})")
+        return 1
     lo, hi = wilson_interval(args.successes, args.n, args.z)
-    p = args.successes / args.n if args.n else 0.0
+    p = args.successes / args.n
     _emit({
         "successes": args.successes, "n": args.n, "z": args.z,
         "proportion": round(p, 4),

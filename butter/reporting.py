@@ -17,8 +17,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from .config import load_project
-from .db import Store
+from .config import ConfigError, load_project
+from .db import Store, StoreError, _decode_json
 from .engine import compute_metrics
 from .models import Entity, Recommendation
 from .recommend import load_recommendations
@@ -268,7 +268,12 @@ def _load_entities(store: Store, project_id: str) -> list[dict]:
     out: list[dict] = []
     for r in rows:
         d = dict(r)
-        d["same_as"] = json.loads(d.get("same_as_json") or "[]")
+        try:
+            d["same_as"] = _decode_json(
+                d.get("same_as_json") or "[]", f"entity {d.get('id')!r} same_as")
+        except StoreError as e:
+            print(f"warning: {e} — skipping", file=sys.stderr)
+            continue
         out.append(d)
     return out
 
@@ -287,7 +292,11 @@ def _load_citations(store: Store, project_id: str, metrics: dict | None) -> list
 
 def cmd_export(args) -> int:
     cfg, db = _paths()
-    project = load_project(cfg)
+    try:
+        project = load_project(cfg)
+    except (ConfigError, json.JSONDecodeError, OSError) as e:
+        print(f"error: could not load {cfg}: {e}", file=sys.stderr)
+        return 1
     fmt = args.format
     ext = _EXT.get(fmt, fmt)
     out_path = args.out or f"butter-export.{ext}"

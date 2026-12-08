@@ -189,7 +189,8 @@ def validate_llmstxt(text: str) -> dict:
 
 def cmd_generate(args) -> int:
     domain = args.domain
-    pages = crawl_module.crawl(domain, f"https://{domain}", max_pages=args.max_pages,
+    max_pages = max(1, min(int(getattr(args, "max_pages", 25) or 25), 200))
+    pages = crawl_module.crawl(domain, f"https://{domain}", max_pages=max_pages,
                                respect_robots=True)
     txt = generate_llmstxt(domain, pages)
     full = generate_llms_full(domain, pages)
@@ -211,9 +212,13 @@ def cmd_validate(args) -> int:
             print(f"error: cannot read {args.file}: {e}", file=sys.stderr)
             return 1
     elif args.url:
+        if not _valid_http_url(args.url):
+            print(f"error: refusing non-http(s) URL: {args.url}", file=sys.stderr)
+            return 1
         try:
             with urlopen(args.url, timeout=10) as resp:
-                text = resp.read().decode("utf-8", errors="replace")
+                raw = crawl_module.read_capped(resp, 512 * 1024)
+                text = raw.decode("utf-8", errors="replace")
         except Exception as e:
             print(f"error: cannot fetch {args.url}: {e}", file=sys.stderr)
             return 1
@@ -238,7 +243,7 @@ def register(sub) -> None:
 
     g = sp.add_parser("generate", help="crawl a domain and emit its llms.txt")
     g.add_argument("--domain", required=True, help="brand domain, e.g. example.com")
-    g.add_argument("--max-pages", type=int, default=25)
+    g.add_argument("--max-pages", type=int, default=25, help="capped at 200 pages")
     g.add_argument("--json", action="store_true")
     g.set_defaults(func=cmd_generate)
 

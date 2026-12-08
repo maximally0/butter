@@ -34,7 +34,21 @@ REVIEW = {"g2.com", "capterra.com", "trustpilot.com", "getapp.com", "producthunt
 
 
 def _name_pattern(name: str) -> re.Pattern:
-    return re.compile(r"(?<![\w])" + re.escape(name) + r"(?![\w])", re.IGNORECASE)
+    """Match a name case-insensitively, treating hyphens/spaces/underscores equally.
+
+    `Envoy-Global` therefore also matches `Envoy Global` / `Envoy_Global`.
+    """
+    parts = [p for p in re.split(r"[-_\s]+", name.strip()) if p]
+    if not parts:
+        # Degenerate name (only separators): match nothing, never everything.
+        return re.compile(r"(?!x)x")
+    body = r"[-_\s]+".join(re.escape(p) for p in parts)
+    return re.compile(r"(?<![\w])" + body + r"(?![\w])", re.IGNORECASE)
+
+
+def normalize_entity(name: str) -> str:
+    """Canonical form for display grouping: lower, hyphens/spaces unified."""
+    return re.sub(r"[-_\s]+", " ", (name or "").strip().lower())
 
 
 def _sentence_around(text: str, index: int) -> str:

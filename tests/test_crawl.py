@@ -7,8 +7,9 @@ class _FakeResp:
         self.status = status
         self.headers = headers or {"Content-Type": "text/html"}
 
-    def read(self):
-        return self._data
+    def read(self, n: int = -1):
+        # Mirror http.client.HTTPResponse.read: optional byte cap.
+        return self._data if n is None or n < 0 else self._data[:n]
 
     def __enter__(self):
         return self

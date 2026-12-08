@@ -88,7 +88,12 @@ def cmd_mcp_serve(_args) -> int:
             _respond({"jsonrpc": "2.0", "id": mid, "result": {"tools": _tools()}})
         elif method == "tools/call":
             params = req.get("params") or {}
-            result = _call(params.get("name"), params.get("arguments") or {})
+            try:
+                result = _call(params.get("name"), params.get("arguments") or {})
+            except Exception as e:
+                _respond({"jsonrpc": "2.0", "id": mid,
+                          "error": {"code": -32603, "message": f"internal error: {e}"}})
+                continue
             _respond({"jsonrpc": "2.0", "id": mid, "result": {
                 "content": [{"type": "text", "text": json.dumps(result)}],
             }})

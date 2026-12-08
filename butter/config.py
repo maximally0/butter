@@ -17,26 +17,37 @@ def slugify(text: str) -> str:
     return s or "project"
 
 
+def _entries(data: dict, key: str) -> list:
+    items = data.get(key, [])
+    if not isinstance(items, list):
+        raise ConfigError(f"project config {key!r} must be a list")
+    return items
+
+
 def project_from_dict(data: dict) -> BrandProject:
+    if not isinstance(data, dict):
+        raise ConfigError("project config must be a JSON object")
     if not data.get("name"):
         raise ConfigError("project config requires a 'name'")
-    comps = [
-        Competitor(
+    comps = []
+    for i, c in enumerate(_entries(data, "competitors")):
+        if not isinstance(c, dict) or not c.get("name"):
+            raise ConfigError(f"competitor #{i} requires a 'name'")
+        comps.append(Competitor(
             name=c["name"],
             aliases=list(c.get("aliases", [])),
             domains=list(c.get("domains", [])),
-        )
-        for c in data.get("competitors", [])
-    ]
-    prompts = [
-        Prompt(
+        ))
+    prompts = []
+    for i, p in enumerate(_entries(data, "prompts")):
+        if not isinstance(p, dict) or not p.get("text"):
+            raise ConfigError(f"prompt #{i} requires 'text'")
+        prompts.append(Prompt(
             id=p.get("id") or slugify(p["text"])[:40],
             text=p["text"],
             tags=list(p.get("tags", [])),
             intent=p.get("intent", "commercial"),
-        )
-        for p in data.get("prompts", [])
-    ]
+        ))
     pid = data.get("id") or slugify(data["name"])
     return BrandProject(
         id=pid,

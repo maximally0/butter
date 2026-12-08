@@ -21,37 +21,76 @@ def ensure_project(store: Store, project: BrandProject) -> None:
 
 def run_batch(store: Store, project: BrandProject, providers: dict[str, Provider],
               repeats: int = 1, note: str = "", system: str | None = None,
-              progress=None) -> str:
-    """Execute every prompt on every provider `repeats` times. Returns batch id."""
+              progress=None, max_retries: int = 2, max_workers: int = 1) -> str:
+    """Execute every prompt on every provider `repeats` times. Returns batch id.
+
+    Transient provider errors are retried with exponential backoff
+    (`max_retries`, 0.5s * 2**attempt). Use `max_workers > 1` for concurrent
+    live runs; the default of 1 preserves the historical sequential order
+    (and deterministic mock results). Mock-only smoke tests stay offline.
+
+    Threading model: worker threads run `provider.query` only. All SQLite
+    writes (`store.add_*`) happen on the calling thread after the pool
+    joins, because a sqlite3 connection must not cross threads.
+    """
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor as _Pool
+    max_retries = max(0, int(max_retries))
+    max_workers = max(1, min(int(max_workers), 16))
     ensure_project(store, project)
     batch_id = new_batch_id()
     store.create_batch(batch_id, project.id, list(providers.keys()), repeats, note)
 
-    total = len(project.prompts) * len(providers) * repeats
+    jobs = [(prompt, pname, provider)
+            for prompt in project.prompts
+            for pname, provider in providers.items()
+            for _ in range(repeats)]
+    total = len(jobs)
     done = 0
-    for prompt in project.prompts:
-        for pname, provider in providers.items():
-            for rep in range(repeats):
-                resp = provider.query(prompt.text, system=system)
-                answer_id = store.add_answer(
-                    batch_id=batch_id,
-                    prompt_id=prompt.id,
-                    prompt_text=prompt.text,
-                    provider=pname,
-                    model=resp.model,
-                    text=resp.text or "",
-                    citations=resp.citations,
-                    raw=resp.raw,
-                    latency_ms=resp.latency_ms,
-                    error=resp.error,
-                )
-                if not resp.error:
-                    result = analyze_answer(resp.text or "", resp.citations, project)
-                    store.add_mentions(answer_id, result.mentions)
-                    store.add_citations(answer_id, result.citations)
-                done += 1
-                if progress:
-                    progress(done, total, pname, prompt.id, bool(resp.error))
+
+    def _query_once(prompt, provider):
+        last = None
+        for attempt in range(max_retries + 1):
+            resp = provider.query(prompt.text, system=system)
+            if not resp.error:
+                return resp
+            last = resp
+            if attempt < max_retries:
+                _time.sleep(0.5 * (2 ** attempt))
+        return last
+
+    def _run_one(job):
+        prompt, pname, provider = job
+        resp = _query_once(prompt, provider)
+        return (prompt, pname, provider, resp)
+
+    if max_workers <= 1:
+        results = [_run_one(j) for j in jobs]
+    else:
+        # ThreadPool.map preserves input order, so batch order stays deterministic.
+        with _Pool(max_workers=max_workers) as pool:
+            results = list(pool.map(_run_one, jobs))
+
+    for prompt, pname, provider, resp in results:
+        answer_id = store.add_answer(
+            batch_id=batch_id,
+            prompt_id=prompt.id,
+            prompt_text=prompt.text,
+            provider=pname,
+            model=resp.model,
+            text=resp.text or "",
+            citations=resp.citations,
+            raw=resp.raw,
+            latency_ms=resp.latency_ms,
+            error=resp.error,
+        )
+        if not resp.error:
+            result = analyze_answer(resp.text or "", resp.citations, project)
+            store.add_mentions(answer_id, result.mentions)
+            store.add_citations(answer_id, result.citations)
+        done += 1
+        if progress:
+            progress(done, total, pname, prompt.id, bool(resp.error))
     return batch_id
 
 
@@ -129,16 +168,14 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
         d["count"] += 1
         category_counts[r["category"] or "other"] += 1
 
-    total_entity_mentions = sum(entity_mentions.values()) or 1
-    brand_share = entity_mentions.get(next(
-        (e for e in entity_mentions if e), ""), 0)
-
-    # Share of voice: brand mentions / all company mentions (brand+competitors).
-    prov_map = {c.name: c for c in project_competitors(store, batch_id)}
-    company_mentions = {}
-    for entity, cnt in entity_mentions.items():
-        company_mentions[entity] = cnt
-    sov_total = sum(company_mentions.values()) or 1
+    # Share of voice (mention-level, consistent units): brand mention counts /
+    # all company (brand + competitor) mention counts in this batch.
+    brand_mention_counts = 0
+    for a in by_answer.values():
+        for m in a["mentions"]:
+            if m["is_brand"]:
+                brand_mention_counts += m.get("count", 1) or 1
+    sov_total = sum(entity_mentions.values()) or 0
 
     return {
         "batch": batch,
@@ -154,7 +191,9 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
         "avg_position": round(sum(positions) / len(positions), 2) if positions else None,
         "sentiment": dict(sentiment_counts),
         "share_of_voice": round(
-            (brand_hits / sov_total) if sov_total else 0.0, 4),
+            (brand_mention_counts / sov_total) if sov_total else 0.0, 4),
+        "brand_mention_counts": brand_mention_counts,
+        "company_mention_counts": sov_total,
         "entity_mentions": dict(sorted(entity_mentions.items(), key=lambda x: -x[1])),
         "per_prompt": sorted(per_prompt.values(), key=lambda x: x["prompt_id"]),
         "per_provider": sorted(per_provider.values(), key=lambda x: x["provider"]),

@@ -20,7 +20,7 @@ class _FakeResponse:
     def __init__(self, data: bytes):
         self._data = data
 
-    def read(self) -> bytes:
+    def read(self, n: int = -1) -> bytes:
         return self._data
 
     def __enter__(self):
@@ -152,7 +152,7 @@ def test_gemini_query_builds_request_and_parses(monkeypatch):
 
     req = captured[0]
     assert req.full_url.startswith(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=")
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=")
     assert req.full_url.endswith("key=k123")
     payload = json.loads(req.data.decode())
     assert payload["contents"][0]["parts"][0]["text"] == "test prompt"

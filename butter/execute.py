@@ -158,10 +158,21 @@ def approve(store: Store, action: Action, approved_by: str, project_id: str = ""
 # --------------------------------------------------------------------------- #
 
 def _resolve_path(action: Action, cwd) -> Path:
+    """Resolve a diff path, always confined to the project dir `cwd`.
+
+    Both relative and absolute paths must resolve inside `base`; approval
+    gates *whether* a write happens, not *where* it may land.
+    """
     path = action.diff.get("path") or action.diff.get("file") or "butter-output/change.txt"
-    base = Path(cwd) if cwd else Path(os.getcwd())
+    base = (Path(cwd) if cwd else Path(os.getcwd())).resolve()
     p = Path(path)
-    return p if p.is_absolute() else base / p
+    resolved = p.resolve() if p.is_absolute() else (base / p).resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError:
+        raise ExecutionError(
+            f"refusing path outside project dir: {path!r} (resolved to {resolved})")
+    return resolved
 
 
 def _backup_path(path: Path) -> Path:
@@ -259,6 +270,10 @@ def execute_run(store: Store, action: Action, dry_run: bool = True,
 
 def rollback(store: Store, action: Action, cwd=None,
              actor: str | None = None, project_id: str = "") -> dict:
+    if action.status != "applied":
+        raise ExecutionError(
+            f"action {action.id} is not applied (status={action.status}); "
+            "nothing to roll back")
     path = _resolve_path(action, cwd)
     backup = _backup_path(path)
     if backup.exists():
@@ -268,7 +283,9 @@ def rollback(store: Store, action: Action, cwd=None,
         path.unlink()
         outcome = "removed"
     else:
-        outcome = "nothing-to-do"
+        # No backup and no file: report honestly, leave the action untouched.
+        return {"action_id": action.id, "status": action.status,
+                "outcome": "nothing-to-do", "path": str(path)}
 
     exec_id = _latest_execution(store, action.id)
     store.execute(
@@ -402,8 +419,11 @@ def cmd_rollback(args) -> int:
         row = load_action(store, args.id)
         if not row:
             return _die(f"no action '{args.id}'")
-        result = rollback(store, _action_from_row(row), cwd=Path.cwd(),
-                          actor=os.environ.get("BUTTER_ACTOR"), project_id=project.id)
+        try:
+            result = rollback(store, _action_from_row(row), cwd=Path.cwd(),
+                              actor=os.environ.get("BUTTER_ACTOR"), project_id=project.id)
+        except ExecutionError as e:
+            return _die(str(e))
     print(f"rolled back {result['action_id']} ({result['outcome']}) -> {result['path']}")
     return 0
 

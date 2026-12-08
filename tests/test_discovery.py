@@ -8,8 +8,8 @@ class _FakeResp:
     def __init__(self, data):
         self._data = data
 
-    def read(self):
-        return self._data
+    def read(self, n: int = -1):
+        return self._data if n is None or n < 0 else self._data[:n]
 
     def __enter__(self):
         return self

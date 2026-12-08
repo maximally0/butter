@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 from ..models import ProviderResponse
-from .base import Provider
+from .base import Provider, read_json_capped
 
 
 class SearchApiProvider(Provider):
@@ -46,7 +46,7 @@ class SearchApiProvider(Provider):
         )
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                data = json.loads(read_json_capped(resp).decode("utf-8"))
         except urllib.error.HTTPError as e:
             return ProviderResponse("", [], self.model, self.name,
                                     error=f"HTTP {e.code}: {e.read()[:200]!r}",

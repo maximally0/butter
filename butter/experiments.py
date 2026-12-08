@@ -33,7 +33,7 @@ from pathlib import Path
 
 from .analyze import analyze_answer
 from .config import slugify
-from .db import Store
+from .db import Store, StoreError, _decode_json
 from .models import Experiment
 from .providers.mock import MockProvider
 
@@ -186,7 +186,8 @@ def create_experiment(store: Store, exp: Experiment) -> None:
 
 def _row_to_dict(row) -> dict:
     d = dict(row)
-    d["control"] = json.loads(d.get("control_json") or "{}")
+    d["control"] = _decode_json(
+        d.get("control_json") or "{}", f"experiment {d.get('id')!r} control")
     return d
 
 
@@ -470,7 +471,12 @@ def cmd_run(args) -> int:
                 print(f"error: no experiment {args.id}")
                 return 1
             update_experiment(store, args.id, status="running", run_start=_now())
-            result = run_experiment(store, project, args.id, draws=args.draws)
+            try:
+                result = run_experiment(store, project, args.id, draws=args.draws)
+            except Exception:
+                update_experiment(store, args.id, status="preregistered",
+                                  run_start=None)
+                raise
     except Exception as e:  # noqa: BLE001
         print(f"error: {e}")
         return 1

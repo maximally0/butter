@@ -22,6 +22,7 @@ import re
 import urllib.request
 from urllib.parse import quote
 
+from .crawl import read_capped
 from .research import classify_intent
 
 BROWSER_UA = (
@@ -48,7 +49,7 @@ def _fetch_json(url: str, timeout: int = 10) -> dict:
         headers={"User-Agent": BROWSER_UA, "Accept": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
+        return json.loads(read_capped(resp).decode("utf-8", "replace"))
 
 
 def _mine_reddit(topic: str, limit: int) -> list[dict]:

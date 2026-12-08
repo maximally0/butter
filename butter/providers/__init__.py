@@ -41,6 +41,13 @@ def build_providers(project: BrandProject, only: list[str] | None = None) -> dic
     if not configured:
         configured = {"mock": {"type": "mock"}}
 
+    if only:
+        unknown = [n for n in only if n not in configured]
+        if unknown:
+            raise ValueError(
+                f"unknown provider(s) {unknown}; "
+                f"configured: {sorted(configured)}")
+
     out: dict[str, Provider] = {}
     for name, cfg in configured.items():
         if only and name not in only:

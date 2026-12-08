@@ -14,7 +14,7 @@ import json
 import urllib.request
 from urllib.parse import urlparse
 
-from .crawl import path_allowed
+from .crawl import path_allowed, read_capped
 from .data import load_crawlers
 
 USER_AGENT = "ButterAEO/0.1 (+https://butter.local/bot)"
@@ -121,7 +121,7 @@ def _fetch_robots(domain: str, timeout: int = DEFAULT_TIMEOUT) -> str | None:
             status = int(getattr(resp, "status", getattr(resp, "code", 200)) or 200)
             if status != 200:
                 return None
-            return resp.read().decode("utf-8", errors="replace")
+            return read_capped(resp).decode("utf-8", errors="replace")
     except Exception:
         return None
 

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 from .config import load_project, slugify
-from .db import Store
+from .db import Store, _decode_json
 from .engine import compute_metrics
 from .models import Recommendation
 
@@ -219,7 +219,8 @@ def load_recommendations(store: Store, project_id: str | None = None) -> list[di
     out: list[dict] = []
     for r in rows:
         d = dict(r)
-        d["evidence"] = json.loads(d.get("evidence_json") or "[]")
+        d["evidence"] = _decode_json(
+            d.get("evidence_json") or "[]", f"recommendation {d.get('id')!r} evidence")
         out.append(d)
     return out
 

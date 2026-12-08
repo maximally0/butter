@@ -95,7 +95,9 @@ def cmd_init(args) -> int:
 
     domain = (args.domain or "").strip()
     if args.website:
-        domain = domain or args.website.removeprefix("https://").removeprefix("http://").split("/")[0]
+        domain = domain or args.website.strip()
+        domain = domain.split("://", 1)[-1].split("/", 1)[0]
+        domain = domain.split("@")[-1].split(":")[0]
     domain = domain.lower().removeprefix("www.")
 
     project = BrandProject(
@@ -341,6 +343,7 @@ def cmd_run(args) -> int:
         batch_id = run_batch(
             store, project, providers, repeats=args.repeats, note=args.note,
             system=args.system, progress=progress,
+            max_retries=args.retries, max_workers=args.workers,
         )
         metrics = compute_metrics(store, batch_id)
 
@@ -484,6 +487,8 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--repeats", type=int, default=1)
     rp.add_argument("--note", default="")
     rp.add_argument("--system", help="system prompt override")
+    rp.add_argument("--retries", type=int, default=2, help="retries on transient provider errors")
+    rp.add_argument("--workers", type=int, default=1, help="concurrent workers for live runs")
     rp.set_defaults(func=cmd_run)
 
     rep = sub.add_parser("report", help="print metrics for a batch")

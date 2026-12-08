@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 
 from ..models import ProviderResponse
-from .base import Provider
+from .base import Provider, read_json_capped
 
 
 class DataForSEOProvider(Provider):
@@ -74,7 +74,7 @@ class DataForSEOProvider(Provider):
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            return json.loads(read_json_capped(resp).decode("utf-8"))
 
     @staticmethod
     def _parse_organic(data: dict) -> tuple[str, list[str]]:

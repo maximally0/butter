@@ -53,10 +53,6 @@ _COMMERCIAL = {
     "recommendation",
 }
 
-_QUESTION_WORDS = ("how", "what", "why", "when", "where", "which", "who",
-                   "does", "do", "is", "are", "can", "should", "will")
-
-
 def classify_intent(text: str) -> str:
     """Classify a query as informational | commercial | comparative | navigational."""
     t = " " + (text or "").lower().strip() + " "
@@ -68,9 +64,6 @@ def classify_intent(text: str) -> str:
         return "navigational"
     if any(k in t for k in _COMMERCIAL):
         return "commercial"
-    first = t.strip().split(" ", 1)[0] if t.strip() else ""
-    if first.rstrip(":?") in _QUESTION_WORDS:
-        return "informational"
     return "informational"
 
 

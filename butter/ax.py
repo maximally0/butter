@@ -284,6 +284,7 @@ def cmd_audit(args) -> int:
     for sm in sitemaps[:3]:
         sitemap_urls.extend(fetch_sitemap_urls(sm))
 
+    html = ""
     try:
         status, pdata, _ = fetch_page(base)
         html = pdata.decode("utf-8", errors="replace") if status == 200 else ""
