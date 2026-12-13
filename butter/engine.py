@@ -32,7 +32,9 @@ def run_batch(store: Store, project: BrandProject, providers: dict[str, Provider
     for prompt in project.prompts:
         for pname, provider in providers.items():
             for rep in range(repeats):
-                resp = provider.query(prompt.text, system=system)
+                # `rep` is the draw number: seeded providers use it so repeats
+                # are independent samples rather than the same answer N times.
+                resp = provider.for_draw(rep).query(prompt.text, system=system)
                 answer_id = store.add_answer(
                     batch_id=batch_id,
                     prompt_id=prompt.id,

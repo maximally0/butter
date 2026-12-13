@@ -38,6 +38,15 @@ class Provider(ABC):
             return True
         return bool(self.api_key())
 
+    def for_draw(self, draw: int) -> "Provider":
+        """The provider instance to use for draw number ``draw`` (0-based).
+
+        A sampling run asks the same prompt several times. Providers whose answer
+        is derived from a seed override this so each draw is an independent
+        sample; stateless providers return themselves.
+        """
+        return self
+
     @abstractmethod
     def query(self, prompt: str, *, system: str | None = None,
               temperature: float = 0.2) -> ProviderResponse:  # pragma: no cover

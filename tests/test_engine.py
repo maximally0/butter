@@ -61,6 +61,27 @@ def test_run_is_deterministic_for_fixed_seed(tmp_path: Path):
     assert a["sentiment"] == b["sentiment"]
 
 
+def test_repeats_are_independent_draws(tmp_path: Path):
+    """--repeats N must give N draws, not one answer copied N times."""
+    project = _project()
+    providers = build_providers(project)
+
+    # each draw gets its own seed
+    mock = providers["mock"]
+    assert [mock.for_draw(i).seed for i in range(3)] == [0, 1, 2]
+
+    with Store(tmp_path / "rep.db") as store:
+        batch_id = run_batch(store, project, providers, repeats=3)
+        rows = store.answers_for_batch(batch_id)
+    assert len(rows) == 9
+    by_prompt: dict[str, set] = {}
+    for r in rows:
+        by_prompt.setdefault(r["prompt_id"], set()).add(r["text"])
+    # the mock's state space is small, so two draws can collide by chance; what
+    # must not happen is every draw of a prompt being the same sample
+    assert all(len(texts) > 1 for texts in by_prompt.values())
+
+
 def test_metrics_on_empty_project(tmp_path: Path):
     project = _project()
     project.prompts = []

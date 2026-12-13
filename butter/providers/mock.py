@@ -27,6 +27,13 @@ class MockProvider(Provider):
         self.seed = seed
         self.mention_rate = mention_rate
 
+    def for_draw(self, draw: int) -> "MockProvider":
+        """Seed every draw separately so repeats are independent samples."""
+        if draw <= 0:
+            return self
+        return MockProvider(project=self.project, seed=self.seed + draw,
+                            mention_rate=self.mention_rate, model=self.model)
+
     def default_model(self) -> str:
         return "mock-sonar-1"
 
