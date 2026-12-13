@@ -27,6 +27,29 @@ def test_finds_brand_and_competitor():
     assert names["Acme"]["position"] == 1  # Acme appears first
 
 
+def test_alias_does_not_count_as_a_second_company():
+    """A company's alias must not add a second rank slot to brand position."""
+    p = BrandProject(
+        id="acme", name="Acme", aliases=["Acme CRM"],
+        competitors=[Competitor(name="Globex", aliases=["Globex Corp"])],
+    )
+    text = "Globex Corp is named first. Acme CRM is a strong choice."
+    mentions = find_entities(text, p)
+    assert [m["entity"] for m in mentions] == ["Globex", "Acme"]
+    assert [m["position"] for m in mentions] == [1, 2]
+    assert mentions[0]["count"] == 1 and mentions[1]["count"] == 1
+    assert analyze_answer(text, [], p).brand_position == 2
+
+
+def test_repeated_mentions_of_one_company_are_counted():
+    p = BrandProject(id="acme", name="Acme", aliases=["Acme CRM"],
+                     competitors=[Competitor(name="Globex")])
+    mentions = find_entities("Acme CRM leads. Later, Acme is mentioned again.", p)
+    assert len(mentions) == 1
+    assert mentions[0]["entity"] == "Acme"
+    assert mentions[0]["count"] == 2
+
+
 def test_sentiment_heuristic():
     assert sentiment_for("Acme is the best and most reliable tool", 0) == "positive"
     assert sentiment_for("Acme is slow and unreliable", 0) == "negative"

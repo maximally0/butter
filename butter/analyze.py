@@ -33,10 +33,6 @@ INSTITUTIONAL = {"wikipedia.org", "github.com", "stackoverflow.com", "gartner.co
 REVIEW = {"g2.com", "capterra.com", "trustpilot.com", "getapp.com", "producthunt.com"}
 
 
-def _name_pattern(name: str) -> re.Pattern:
-    return re.compile(r"(?<![\w])" + re.escape(name) + r"(?![\w])", re.IGNORECASE)
-
-
 def _sentence_around(text: str, index: int) -> str:
     start = max(text.rfind(".", 0, index), text.rfind("\n", 0, index), 0)
     end_candidates = [i for i in (text.find(".", index), text.find("\n", index)) if i != -1]
@@ -56,33 +52,57 @@ def sentiment_for(text: str, index: int) -> str:
     return "neutral"
 
 
+def _company_pattern(names: list[str]) -> re.Pattern | None:
+    """One pattern matching any of a company's names.
+
+    Alternatives are ordered longest first, so "Acme CRM" wins over "Acme" at the
+    same offset and one mention is never counted twice.
+    """
+    usable = sorted({n.strip() for n in names if n and n.strip()},
+                    key=len, reverse=True)
+    if not usable:
+        return None
+    return re.compile(
+        r"(?<![\w])(?:" + "|".join(re.escape(n) for n in usable) + r")(?![\w])",
+        re.IGNORECASE,
+    )
+
+
 def find_entities(text: str, project: BrandProject) -> list[dict]:
-    """Return mention records for the brand and every competitor, ordered by first index."""
-    entities: list[tuple[str, bool]] = [(n, True) for n in project.all_brand_names()]
+    """Return one mention record per company, ordered by first appearance.
+
+    Every alias of a company is merged into that company, so a company is counted
+    and ranked once however many of its names the answer uses.
+    """
+    companies: list[tuple[str, bool, list[str]]] = [
+        (project.name, True, project.all_brand_names()),
+    ]
     for c in project.competitors:
-        for n in c.all_names():
-            entities.append((n, False))
+        companies.append((c.name, False, c.all_names()))
 
     found: list[dict] = []
-    seen_entity: set[str] = set()
-    for name, is_brand in entities:
-        if not name or name in seen_entity:
+    seen_company: set[str] = set()
+    for name, is_brand, names in companies:
+        key = (name or "").strip().lower()
+        if not key or key in seen_company:
             continue
-        matches = list(_name_pattern(name).finditer(text))
+        pattern = _company_pattern(names)
+        if pattern is None:
+            continue
+        matches = list(pattern.finditer(text))
         if not matches:
             continue
-        seen_entity.add(name)
-        first = matches[0].start()
+        seen_company.add(key)
+        first = matches[0]
         found.append({
             "entity": name,
             "is_brand": is_brand,
-            "first_index": first,
+            "first_index": first.start(),
+            "matched": first.group(0),
             "count": len(matches),
-            "sentiment": sentiment_for(text, first),
-            "snippet": _sentence_around(text, first)[:240],
+            "sentiment": sentiment_for(text, first.start()),
+            "snippet": _sentence_around(text, first.start())[:240],
         })
-    # Deduplicate brand aliases that resolve to the same company: keep the first
-    # matched alias per company group, but merge counts.
     found.sort(key=lambda m: m["first_index"])
     # Position = 1-based rank among the companies named, ordered by first appearance.
     for i, m in enumerate(found, start=1):
@@ -139,10 +159,8 @@ def extract_citations(text: str, provided: list[str], project: BrandProject) -> 
 def analyze_answer(text: str, citations: list[str], project: BrandProject) -> AnswerAnalysis:
     mentions = find_entities(text or "", project)
     brand = next((m for m in mentions if m["is_brand"]), None)
-    # Position = 1-based rank among distinct companies named, ordered by first appearance.
-    position = None
-    if brand is not None:
-        position = sum(1 for m in mentions if m["first_index"] <= brand["first_index"])
+    # Position = 1-based rank among the companies named (one record per company).
+    position = brand["position"] if brand is not None else None
     return AnswerAnalysis(
         brand_mentioned=brand is not None,
         brand_position=position,
