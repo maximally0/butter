@@ -89,11 +89,14 @@ def parse_html(html: str, base_url: str = "") -> dict:
 def parse_robots(content: str) -> dict:
     """Parse robots.txt into allow/disallow rules and sitemap references.
 
-    Returns {"rules": [{"agent", "type", "path"}, ...], "sitemaps": [...]}.
+    Returns {"rules": [{"agent", "type", "path"}, ...], "sitemaps": [...]}. A
+    group that lists several agents yields one rule row per agent, so every
+    agent in the group is honoured.
     """
     rules: list[dict] = []
     sitemaps: list[str] = []
-    agent = "*"
+    agents: list[str] = []
+    group_has_rules = False
     for raw in (content or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -106,9 +109,19 @@ def parse_robots(content: str) -> dict:
         key = key.strip().lower()
         val = val.strip()
         if key == "user-agent":
-            agent = val.lower()
+            # Consecutive User-agent lines are one group (RFC 9309): the rules
+            # that follow apply to every agent listed, not just the last one.
+            if group_has_rules:
+                agents = []
+                group_has_rules = False
+            if val:
+                agents.append(val.lower())
         elif key in ("allow", "disallow") and val:
-            rules.append({"agent": agent, "type": key, "path": val})
+            if not agents:
+                agents = ["*"]  # directives before any User-agent apply to all
+            for agent in agents:
+                rules.append({"agent": agent, "type": key, "path": val})
+            group_has_rules = True
         elif key == "sitemap" and val:
             sitemaps.append(val)
     return {"rules": rules, "sitemaps": sitemaps}

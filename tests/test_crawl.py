@@ -44,6 +44,35 @@ def test_parse_robots():
     assert p["sitemaps"] == ["https://example.com/sitemap.xml"]
 
 
+def test_parse_robots_shared_user_agent_group():
+    """Consecutive User-agent lines share the rules that follow them."""
+    p = parse_robots(
+        "User-agent: GPTBot\n"
+        "User-agent: ChatGPT-User\n"
+        "Disallow: /private\n"
+        "\n"
+        "User-agent: *\n"
+        "Allow: /\n"
+    )
+    got = {(r["agent"], r["type"], r["path"]) for r in p["rules"]}
+    assert ("gptbot", "disallow", "/private") in got
+    assert ("chatgpt-user", "disallow", "/private") in got
+    assert ("*", "allow", "/") in got
+    assert len(p["rules"]) == 3
+
+
+def test_parse_robots_new_group_after_rules():
+    """A User-agent line after a group's rules starts a fresh group."""
+    p = parse_robots(
+        "User-agent: GPTBot\n"
+        "Disallow: /a\n"
+        "User-agent: PerplexityBot\n"
+        "Disallow: /b\n"
+    )
+    got = {(r["agent"], r["path"]) for r in p["rules"]}
+    assert got == {("gptbot", "/a"), ("perplexitybot", "/b")}
+
+
 def test_path_allowed_longest_match_wins():
     rules = parse_robots(
         "User-agent: *\nDisallow: /admin\nAllow: /admin/public\n")["rules"]
