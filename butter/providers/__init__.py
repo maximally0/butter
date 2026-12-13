@@ -34,10 +34,21 @@ PROVIDER_TYPES: dict[str, type[Provider]] = {
 def build_providers(project: BrandProject, only: list[str] | None = None) -> dict[str, Provider]:
     """Instantiate every provider the project explicitly configures.
 
-    `only` optionally restricts to the named subset (used by the CLI --provider).
-    Falls back to a single mock provider when nothing is configured.
+    `only` optionally restricts to the named subset (used by the CLI --provider);
+    naming a provider the project does not configure raises ValueError rather
+    than quietly measuring something else. Falls back to a single mock provider
+    when nothing is configured at all.
     """
     configured = project.providers or {}
+    if only:
+        missing = [name for name in only if name not in configured]
+        if missing:
+            known = ", ".join(sorted(configured)) or "none"
+            raise ValueError(
+                f"provider(s) not configured: {', '.join(missing)} "
+                f"(configured: {known}). add them to 'providers' in the project "
+                f"config, or drop --provider."
+            )
     if not configured:
         configured = {"mock": {"type": "mock"}}
 

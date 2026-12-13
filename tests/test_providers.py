@@ -5,6 +5,8 @@ import json
 import urllib.error
 import urllib.request
 
+import pytest
+
 from butter.models import BrandProject
 from butter.providers import build_providers, provider_registry
 from butter.providers.brightdata import BrightDataProvider
@@ -74,6 +76,21 @@ def test_provider_registry_returns_all_types():
     assert by_type["ollama"]["category"] == "local"
     for scraped in ("dataforseo", "searchapi", "brightdata"):
         assert by_type[scraped]["category"] == "scraped"
+
+
+def test_build_providers_rejects_unconfigured_only():
+    """--provider X must not fall back to the mock and call it a run of X."""
+    project = BrandProject(id="acme", name="Acme",
+                           providers={"mock": {"type": "mock"}})
+    with pytest.raises(ValueError) as excinfo:
+        build_providers(project, only=["perplexity"])
+    assert "perplexity" in str(excinfo.value)
+
+
+def test_build_providers_only_subset():
+    project = BrandProject(id="acme", name="Acme",
+                           providers={"mock": {"type": "mock"}})
+    assert set(build_providers(project, only=["mock"])) == {"mock"}
 
 
 def test_build_providers_instantiates_new_types(monkeypatch):
