@@ -1,7 +1,8 @@
 from pathlib import Path
 
+from butter.analyze import analyze_answer
 from butter.db import Store
-from butter.engine import compute_metrics, run_batch
+from butter.engine import compute_metrics, ensure_project, run_batch
 from butter.models import BrandProject, Competitor, Prompt
 from butter.providers import build_providers
 
@@ -70,3 +71,35 @@ def test_metrics_on_empty_project(tmp_path: Path):
         metrics = compute_metrics(store, batch_id)
     assert metrics["totals"]["answers"] == 0
     assert metrics["visibility"] == 0.0
+
+
+def test_share_of_voice_uses_mention_counts(tmp_path: Path):
+    """Share of voice is brand mention occurrences over all company occurrences.
+
+    Two answers each name the brand twice and the competitor once: the brand
+    holds 4 of the 6 company mentions, so 66.7%. Counting answers (2) against
+    mentions (6) reported 33.3% instead.
+    """
+    project = BrandProject(
+        id="acme", name="Acme", domains=["acme.com"], website="https://acme.com",
+        competitors=[Competitor(name="Globex", domains=["globex.com"])],
+        prompts=[Prompt(id="p1", text="best crm", intent="commercial")],
+        providers={"mock": {"type": "mock", "seed": 0}},
+    )
+    texts = [
+        "Acme is good. Acme again. Globex is fine.",
+        "Acme wins. Acme really. Globex loses.",
+    ]
+    with Store(tmp_path / "sov.db") as store:
+        ensure_project(store, project)
+        store.create_batch("b1", project.id, ["mock"], 1, "")
+        for text in texts:
+            result = analyze_answer(text, [], project)
+            answer_id = store.add_answer("b1", "p1", "best crm", "mock", "m",
+                                         text, [], {}, 100, None)
+            store.add_mentions(answer_id, result.mentions)
+        metrics = compute_metrics(store, "b1")
+
+    assert metrics["brand_mentions"] == 2          # answers that name the brand
+    assert metrics["entity_mentions"] == {"Acme": 4, "Globex": 2}
+    assert metrics["share_of_voice"] == 0.6667     # 4 / 6, not 2 / 6

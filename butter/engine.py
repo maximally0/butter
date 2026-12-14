@@ -87,6 +87,7 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
             })
 
     brand_hits = 0
+    brand_mention_count = 0
     sentiment_counts = defaultdict(int)
     positions: list[int] = []
     entity_mentions: dict[str, int] = defaultdict(int)
@@ -108,6 +109,7 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
             entity_mentions[m["entity"]] += m["count"]
         if brand:
             brand_hits += 1
+            brand_mention_count += brand["count"]
             pp["brand_mentions"] += 1
             pv["brand_mentions"] += 1
             sentiment_counts[brand["sentiment"]] += 1
@@ -129,16 +131,10 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
         d["count"] += 1
         category_counts[r["category"] or "other"] += 1
 
-    total_entity_mentions = sum(entity_mentions.values()) or 1
-    brand_share = entity_mentions.get(next(
-        (e for e in entity_mentions if e), ""), 0)
-
-    # Share of voice: brand mentions / all company mentions (brand+competitors).
-    prov_map = {c.name: c for c in project_competitors(store, batch_id)}
-    company_mentions = {}
-    for entity, cnt in entity_mentions.items():
-        company_mentions[entity] = cnt
-    sov_total = sum(company_mentions.values()) or 1
+    # Share of voice compares like with like: the brand's mention *occurrences*
+    # over every company's mention occurrences. Brand answer counts are a
+    # different unit, and dividing one by the other understated the share.
+    sov_total = sum(entity_mentions.values())
 
     return {
         "batch": batch,
@@ -154,7 +150,7 @@ def compute_metrics(store: Store, batch_id: str) -> dict:
         "avg_position": round(sum(positions) / len(positions), 2) if positions else None,
         "sentiment": dict(sentiment_counts),
         "share_of_voice": round(
-            (brand_hits / sov_total) if sov_total else 0.0, 4),
+            (brand_mention_count / sov_total) if sov_total else 0.0, 4),
         "entity_mentions": dict(sorted(entity_mentions.items(), key=lambda x: -x[1])),
         "per_prompt": sorted(per_prompt.values(), key=lambda x: x["prompt_id"]),
         "per_provider": sorted(per_provider.values(), key=lambda x: x["provider"]),
