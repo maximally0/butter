@@ -18,6 +18,8 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 USER_AGENT = "ButterAEO/0.1 (+https://butter.local/bot)"
+# The token robots.txt groups are matched against: "ButterAEO" from the UA above.
+CRAWLER_TOKEN = USER_AGENT.split("/", 1)[0].lower()
 
 DEFAULT_TIMEOUT = 10
 
@@ -134,6 +136,19 @@ def path_allowed(path: str, rules: list[dict]) -> bool:
     return best["type"] == "allow"
 
 
+def rules_for_agent(rules: list[dict], agent: str) -> list[dict]:
+    """The parsed rules that apply to one crawler.
+
+    A crawler's own group wins; otherwise the ``*`` group applies; with neither,
+    robots.txt says nothing about it. Other agents' groups never apply to it.
+    """
+    token = (agent or "").strip().lower()
+    own = [r for r in rules if r.get("agent") == token]
+    if own:
+        return own
+    return [r for r in rules if r.get("agent") == "*"]
+
+
 # --------------------------------------------------------------------------- #
 # fetching
 # --------------------------------------------------------------------------- #
@@ -182,6 +197,9 @@ def crawl(domain: str, start_url: str, max_pages: int = 25, delay: float = 0.3,
     crawl_id = "crawl_" + uuid.uuid4().hex[:12]
 
     rules = _robots_rules_for(domain, start_url, timeout) if respect_robots else []
+    # Only our own group (or the wildcard) governs our crawl; a site that
+    # disallows some other agent has not disallowed us.
+    rules = rules_for_agent(rules, CRAWLER_TOKEN)
 
     while queue and len(results) < max_pages:
         url = queue.popleft()

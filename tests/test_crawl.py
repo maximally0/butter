@@ -1,4 +1,6 @@
-from butter.crawl import crawl, parse_html, parse_robots, path_allowed
+from butter import crawl as crawl_module
+from butter.crawl import (crawl, parse_html, parse_robots, path_allowed,
+                          rules_for_agent)
 
 
 class _FakeResp:
@@ -103,3 +105,60 @@ def test_crawl_file_url(tmp_path):
                   respect_robots=False)
     assert pages and pages[0]["title"] == "Local"
     assert pages[0]["canonical"] == "https://example.com/x"
+
+
+def _stub_crawl(monkeypatch, robots: str):
+    """Run crawl() with only the network stubbed; its own decision logic is real."""
+    monkeypatch.setattr(
+        crawl_module, "_robots_rules_for",
+        lambda domain, start_url, timeout: parse_robots(robots)["rules"],
+    )
+    fetched = []
+
+    def fake_fetch(url, timeout=5):
+        fetched.append(url)
+        return 200, b"<html><title>t</title></html>", "text/html"
+
+    monkeypatch.setattr(crawl_module, "fetch_page", fake_fetch)
+    return fetched
+
+
+def test_rules_for_agent_uses_own_group_then_wildcard():
+    rules = parse_robots(
+        "User-agent: GPTBot\n"
+        "Disallow: /private\n"
+        "\n"
+        "User-agent: *\n"
+        "Disallow: /admin\n"
+    )["rules"]
+    assert rules_for_agent(rules, "butteraeo") == [{"agent": "*", "type": "disallow", "path": "/admin"}]
+    assert rules_for_agent(rules, "GPTBot") == [{"agent": "gptbot", "type": "disallow", "path": "/private"}]
+    assert rules_for_agent([], "butteraeo") == []
+
+
+def test_crawl_ignores_other_agents_robots_rules(monkeypatch):
+    """A robots.txt that disallows ChatGPT-User must not stop Butter's own crawl."""
+    robots = (
+        "User-agent: ChatGPT-User\n"
+        "Disallow: /\n"
+        "\n"
+        "User-agent: *\n"
+        "Allow: /\n"
+    )
+    fetched = _stub_crawl(monkeypatch, robots)
+    pages = crawl("example.com", "https://example.com/", max_pages=1)
+    assert [p["url"] for p in pages] == ["https://example.com/"]
+    assert fetched == ["https://example.com/"]
+
+
+def test_crawl_still_respects_its_own_robots_group(monkeypatch):
+    robots = (
+        "User-agent: ChatGPT-User\n"
+        "Allow: /\n"
+        "\n"
+        "User-agent: ButterAEO\n"
+        "Disallow: /\n"
+    )
+    fetched = _stub_crawl(monkeypatch, robots)
+    assert crawl("example.com", "https://example.com/", max_pages=1) == []
+    assert fetched == []
