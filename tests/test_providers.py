@@ -2,8 +2,12 @@
 import base64
 import io
 import json
+import os
+import subprocess
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from butter.models import BrandProject
 from butter.providers import build_providers, provider_registry
@@ -312,3 +316,39 @@ def test_brightdata_requires_config(monkeypatch):
     monkeypatch.setenv("BRIGHTDATA_API_KEY", "bdk")
     resp = BrightDataProvider().query("q")
     assert resp.error and "dataset_id" in resp.error
+
+
+_MOCK_CITATION_SCRIPT = """
+from butter.models import BrandProject, Competitor, Prompt
+from butter.providers.mock import MockProvider
+
+p = BrandProject(id="acme", name="Acme", domains=["acme.com", "acme.io", "acme.dev"],
+                 website="https://acme.com",
+                 competitors=[Competitor(name="Globex", domains=["globex.com"])],
+                 prompts=[Prompt(id="p1", text="best crm", intent="commercial")])
+m = MockProvider(project=p, seed=0, mention_rate=1.0)
+for _ in range(20):
+    own = [c for c in m.query("best crm").citations if "acme." in c]
+    if own:
+        print(own[0])
+        break
+"""
+
+
+def test_mock_own_site_citation_is_stable_across_hash_seeds():
+    """The mock is seeded, so its own-site citation must not depend on PYTHONHASHSEED.
+
+    A set iterates in hash order, which is randomised per process: before the
+    fix the same seed cited acme.com, acme.io or acme.dev depending on the run.
+    """
+    root = Path(__file__).resolve().parents[1]
+    cited = set()
+    for seed in ("0", "1", "2", "3"):
+        env = dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=str(root))
+        proc = subprocess.run([sys.executable, "-c", _MOCK_CITATION_SCRIPT],
+                              capture_output=True, text=True, env=env, cwd=root)
+        assert proc.returncode == 0, proc.stderr
+        cited.add(proc.stdout.strip())
+
+    assert len(cited) == 1, cited
+    assert cited.pop().startswith("https://acme.")

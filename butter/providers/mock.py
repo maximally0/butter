@@ -72,7 +72,10 @@ class MockProvider(Provider):
 
         sources = []
         if brand_included and rng.random() < 0.8:
-            dom = next(iter(project.brand_domains()), "example.com")
+            # sorted(): a set iterates in hash order, which differs between
+            # processes, so the same seed cited a different own-site domain.
+            domains = sorted(project.brand_domains())
+            dom = domains[0] if domains else "example.com"
             sources.append(f"https://{dom}/guides/{prompt.split()[0].lower()}")
         for c in project.competitors:
             if c.name in named and c.domains and rng.random() < 0.6:
