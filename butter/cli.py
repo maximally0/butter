@@ -51,6 +51,17 @@ def _db_path() -> Path:
     return Path(os.environ.get("BUTTER_DB", DB_FILE))
 
 
+def _count_at_least_one(value: str) -> int:
+    """argparse type for counts that must be at least 1 (repeats, draws, ...)."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid integer: {value!r}")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
 def _die(msg: str, code: int = 1) -> int:
     print(f"error: {msg}", file=sys.stderr)
     return code
@@ -481,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
     # run / report / batch
     rp = sub.add_parser("run", help="collect answers and compute metrics")
     rp.add_argument("--provider", action="append", default=[], help="restrict to a provider name")
-    rp.add_argument("--repeats", type=int, default=1)
+    rp.add_argument("--repeats", type=_count_at_least_one, default=1)
     rp.add_argument("--note", default="")
     rp.add_argument("--system", help="system prompt override")
     rp.set_defaults(func=cmd_run)

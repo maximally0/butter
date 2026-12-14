@@ -70,3 +70,22 @@ def test_prompt_add_is_idempotent(workdir: Path):
     cli.main(["init", "X", "--domain", "x.com"])
     assert cli.main(["prompt", "add", "best thing"]) == 0
     assert cli.main(["prompt", "add", "best thing"]) == 1  # duplicate id
+
+
+def test_run_rejects_non_positive_repeats(workdir: Path, capsys):
+    """--repeats must be >= 1: a negative count used to run nothing and store a batch."""
+    assert cli.main(["init", "Acme", "--domain", "acme.com"]) == 0
+    assert cli.main(["prompt", "add", "best CRM for startups"]) == 0
+
+    for bad in ("-2", "0"):
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["run", "--repeats", bad])
+        assert exc.value.code == 2
+
+    err = capsys.readouterr().err
+    assert "--repeats" in err
+    assert "must be at least 1" in err
+
+    # nothing was collected or stored
+    assert cli.main(["batch", "list"]) == 0
+    assert "no batches yet" in capsys.readouterr().out
